@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import './assets/css/App.css'
 import ApplicantPortal from './pages/applicant/ApplicantPortal.jsx'
+import StaffLogin from './pages/staff/StaffLogin.jsx'
 import StaffReview from './pages/staff/StaffReview.jsx'
 
 const STORAGE_KEY = 'periyar-genuineness-demo'
@@ -63,7 +64,7 @@ function PortalRoutes() {
         const result = await response.json()
         if (active) {
           setProfile(result.user)
-          setApplication(readApplication(result.user.id))
+          setApplication(result.user.role === 'applicant' ? readApplication(result.user.id) : null)
         }
       } catch (error) {
         console.error('Unable to restore the applicant session.', error)
@@ -104,7 +105,17 @@ function PortalRoutes() {
     setAuthError('')
   }
 
-  async function signOutApplicant() {
+  async function signInStaff(credentials) {
+    const user = await postAuthRequest('staff/login', credentials)
+    if (user.role !== 'staff' && user.role !== 'admin') {
+      throw new Error('This account does not have staff access.')
+    }
+    setProfile(user)
+    setApplication(null)
+    setAuthError('')
+  }
+
+  async function signOutPortal() {
     try {
       const response = await fetch('/api/auth/logout', {
         method: 'POST',
@@ -114,7 +125,7 @@ function PortalRoutes() {
       setProfile(null)
       setApplication(null)
     } catch (error) {
-      console.error('Applicant sign out failed.', error)
+      console.error('Portal sign out failed.', error)
       setAuthError('Unable to sign out. Please try again.')
     }
   }
@@ -185,33 +196,65 @@ function PortalRoutes() {
     })
   }
 
+  const hasStaffAccess = profile?.role === 'staff' || profile?.role === 'admin'
+
   return (
     <Routes>
       <Route
         path="/"
         element={
-          <ApplicantPortal
-            profile={profile}
-            application={application}
-            authLoading={authLoading}
-            authError={authError}
-            onRegister={registerApplicant}
-            onSignIn={signInApplicant}
-            onSignOut={signOutApplicant}
-            onSubmitApplication={submitApplication}
-            onPay={payApplicationFee}
-          />
+          hasStaffAccess
+            ? <Navigate to="/staff/dashboard" replace />
+            : (
+              <ApplicantPortal
+                profile={profile}
+                application={application}
+                authLoading={authLoading}
+                authError={authError}
+                onRegister={registerApplicant}
+                onSignIn={signInApplicant}
+                onSignOut={signOutPortal}
+                onSubmitApplication={submitApplication}
+                onPay={payApplicationFee}
+              />
+            )
         }
       />
       <Route
-        path="/staff"
+        path="/staff/login"
         element={
-          <StaffReview
-            profile={profile}
-            application={application}
-            onVerify={verifyApplication}
-            onDecide={decideApplication}
-          />
+          authLoading
+            ? <StaffLogin authLoading />
+            : hasStaffAccess
+              ? <Navigate to="/staff/dashboard" replace />
+              : (
+                <StaffLogin
+                  profile={profile}
+                  authError={authError}
+                  onLogin={signInStaff}
+                  onSignOut={signOutPortal}
+                />
+              )
+        }
+      />
+      <Route path="/staff" element={<Navigate to="/staff/login" replace />} />
+      <Route
+        path="/staff/dashboard"
+        element={
+          authLoading
+            ? <StaffLogin authLoading />
+            : hasStaffAccess
+              ? (
+                <StaffReview
+                  profile={profile}
+                  application={application}
+                  authError={authError}
+                  onSignOut={signOutPortal}
+                  onVerify={verifyApplication}
+                  onDecide={decideApplication}
+                />
+              )
+              : <Navigate to="/staff/login" replace />
         }
       />
       <Route path="*" element={<Navigate to="/" replace />} />

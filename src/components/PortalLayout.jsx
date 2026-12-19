@@ -2,6 +2,8 @@ import { Landmark, LogOut, UserRound } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
 
 function PortalLayout({ profile, onSignOut, children }) {
+  const hasStaffAccess = profile?.role === 'staff' || profile?.role === 'admin'
+
   return (
     <div className="portal-shell">
       <header className="portal-header">
@@ -20,10 +22,10 @@ function PortalLayout({ profile, onSignOut, children }) {
             Applicant
           </NavLink>
           <NavLink
-            to="/staff"
+            to={hasStaffAccess ? '/staff/dashboard' : '/staff/login'}
             className={({ isActive }) => (isActive ? 'active' : '')}
           >
-            Staff review
+            {hasStaffAccess ? 'Staff dashboard' : 'Staff login'}
           </NavLink>
         </nav>
 

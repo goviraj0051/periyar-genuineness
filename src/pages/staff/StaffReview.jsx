@@ -18,13 +18,13 @@ function formatDate(value) {
   }).format(new Date(value))
 }
 
-function StaffReview({ profile, application, onVerify, onDecide }) {
+function StaffReview({ profile, application, authError, onSignOut, onVerify, onDecide }) {
   const canReview = application?.paymentStatus === 'paid'
   const verified = application?.verificationStatus === 'verified'
   const decided = application?.decisionStatus !== 'pending' && Boolean(application)
 
   return (
-    <PortalLayout profile={profile}>
+    <PortalLayout profile={profile} onSignOut={onSignOut}>
       <main className="page-container staff-page">
         <section className="welcome-banner staff-banner">
           <div>
@@ -34,6 +34,7 @@ function StaffReview({ profile, application, onVerify, onDecide }) {
           </div>
           <div className="staff-banner-icon"><ShieldCheck size={25} /></div>
         </section>
+        {authError && <p className="form-error" role="alert">{authError}</p>}
 
         {!application ? (
           <section className="empty-queue content-card">
@@ -161,7 +162,7 @@ function StaffReview({ profile, application, onVerify, onDecide }) {
               </section>
               <div className="prototype-note">
                 <CircleAlert size={15} />
-                <p>Staff access is a demonstration view and has no authentication or connection to university records.</p>
+                <p>Application data in this review queue is demonstration data and is not connected to university records.</p>
               </div>
             </aside>
           </div>

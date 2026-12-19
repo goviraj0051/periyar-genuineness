@@ -2,7 +2,7 @@ import 'dotenv/config'
 import cookieParser from 'cookie-parser'
 import cors from 'cors'
 import express from 'express'
-import { login, logout, me, register, requireAuth } from './auth.js'
+import { loginApplicant, loginStaff, logout, me, register, requireAuth } from './auth.js'
 import { pool } from './db.js'
 
 const app = express()
@@ -26,7 +26,8 @@ app.get('/api/health', async (_req, res) => {
 })
 
 app.post('/api/auth/register', register)
-app.post('/api/auth/login', login)
+app.post('/api/auth/login', loginApplicant)
+app.post('/api/auth/staff/login', loginStaff)
 app.post('/api/auth/logout', logout)
 app.get('/api/auth/me', requireAuth, me)
 

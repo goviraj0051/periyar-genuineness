@@ -69,9 +69,9 @@ The database schema is applied when the PostgreSQL data volume is initialized. T
 
 ## Demo workflow and data safety
 
-The applicant and staff workflow currently stores demo state in browser `localStorage`. Payment and staff review are simulated, and file inputs retain file names only. Do not upload real student certificates, identity documents, or personal details. Use fictional test data only.
+Applicant registration/login and staff login use the API; staff login accepts only staff/admin roles, while public registration creates applicant accounts only. Staff accounts must be provisioned by an administrator. Application submission, payment, and staff review still use demo state in browser `localStorage`, and file inputs retain file names only.
 
-The API authentication endpoints and database are a separate foundation and are not yet wired into the React screens. Do not use this prototype for real university records before security review and university approval. Keep the repository private unless the university explicitly approves making it public.
+Do not upload real student certificates, identity documents, or personal details. Use fictional data only. Do not use this prototype for real university records before security review and university approval. Keep the repository private unless the university explicitly approves making it public.
 
 ## Checks
 

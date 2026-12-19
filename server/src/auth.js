@@ -71,7 +71,7 @@ export async function register(req, res) {
   }
 }
 
-export async function login(req, res) {
+async function loginWithRoles(req, res, allowedRoles) {
   const parsed = loginSchema.safeParse(req.body)
   if (!parsed.success) {
     return res.status(400).json({ message: 'Invalid login details' })
@@ -89,9 +89,21 @@ export async function login(req, res) {
     return res.status(401).json({ message: 'Invalid email or password.' })
   }
 
+  if (!allowedRoles.includes(row.role)) {
+    return res.status(403).json({ message: 'This account does not have access to this portal.' })
+  }
+
   const user = publicUser(row)
   setSessionCookie(res, row)
   return res.json({ user })
+}
+
+export function loginApplicant(req, res) {
+  return loginWithRoles(req, res, ['applicant'])
+}
+
+export function loginStaff(req, res) {
+  return loginWithRoles(req, res, ['staff', 'admin'])
 }
 
 export function requireAuth(req, res, next) {
