@@ -31,13 +31,13 @@ React keeps the applicant, staff, and admin areas as feature folders under `src/
 1. Requirements and UI foundation
 2. Applicant registration, login, and logout
 3. Application submission and secure document handling
-4. Payment integration and acknowledgement
-5. Staff dashboard, login, and application assignment
-6. Manual verification of Periyar University-issued certificates
-7. Admin-approved final response and applicant download
-8. Testing, approved website integration, and deployment
+4. Payment integration, validated payment status, and a separate receipt
+5. Staff login, application assignment, dashboard reporting, and admin audit logs
+6. Manual Periyar certificate checks, staff remarks, additional-document requests, and verification history
+7. Admin-approved authorised response, response number, PDF, and applicant-only download
+8. Applicant/staff/admin, payment, upload-security, and database testing; approved website integration and deployment
 
-Verification is manual by university staff; AI-based certificate verification is out of scope. Use fictional data only until the university approves real-data collection and deployment.
+Verification is manual by university staff; AI-based certificate verification is out of scope. Applicants must only access their own applications and responses, and payment receipts remain separate from final verification responses. Use fictional data only until the university approves real-data collection and deployment.
 
 ## Local setup
 
