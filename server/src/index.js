@@ -31,8 +31,12 @@ app.post('/api/auth/logout', logout)
 app.get('/api/auth/me', requireAuth, me)
 
 app.use((error, _req, res, _next) => {
-  console.error(error)
-  return res.status(500).json({ message: 'Unexpected server error.' })
+  console.error('API request failed.', error)
+  const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 500
+    ? error.status
+    : 500
+  const message = status === 400 ? 'Invalid JSON request body.' : 'Unexpected server error.'
+  return res.status(status).json({ message })
 })
 
 app.listen(port, () => {
