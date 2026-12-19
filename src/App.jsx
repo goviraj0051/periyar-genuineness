@@ -1,127 +1,186 @@
 import { useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import './App.css'
+import './assets/css/App.css'
 import ApplicantPortal from './pages/applicant/ApplicantPortal.jsx'
 import StaffReview from './pages/staff/StaffReview.jsx'
 
 const STORAGE_KEY = 'periyar-genuineness-demo'
 
-function readPortalState() {
+function readApplication(userId) {
   try {
-    const savedState = window.localStorage.getItem(STORAGE_KEY)
-    if (!savedState) return { profile: null, application: null, signedIn: false }
-
-    const parsedState = JSON.parse(savedState)
-    return {
-      profile: parsedState.profile || null,
-      application: parsedState.application || null,
-      signedIn: parsedState.signedIn ?? Boolean(parsedState.profile),
-    }
+    const savedApplication = window.localStorage.getItem(`${STORAGE_KEY}:${userId}`)
+    return savedApplication ? JSON.parse(savedApplication) : null
   } catch (error) {
     console.error('Unable to read the saved demo application.', error)
-    return { profile: null, application: null, signedIn: false }
+    return null
   }
 }
 
+async function postAuthRequest(endpoint, payload) {
+  let response
+  try {
+    response = await fetch(`/api/auth/${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(payload),
+    })
+  } catch (error) {
+    console.error('Authentication request failed.', error)
+    throw new Error('Unable to reach the authentication service. Check that the API and database are running.')
+  }
+
+  let result
+  try {
+    result = await response.json()
+  } catch (error) {
+    console.error('The authentication service returned an invalid response.', error)
+    throw new Error('The authentication service returned an invalid response.')
+  }
+
+  if (!response.ok) {
+    throw new Error(result.message || 'Unable to authenticate.')
+  }
+
+  return result.user
+}
+
 function PortalRoutes() {
-  const [portal, setPortal] = useState(readPortalState)
+  const [profile, setProfile] = useState(null)
+  const [application, setApplication] = useState(null)
+  const [authLoading, setAuthLoading] = useState(true)
+  const [authError, setAuthError] = useState('')
 
   useEffect(() => {
+    let active = true
+
+    async function restoreSession() {
+      try {
+        const response = await fetch('/api/auth/me', { credentials: 'include' })
+        if (response.status === 401) return
+        if (!response.ok) throw new Error('Unable to restore the applicant session.')
+
+        const result = await response.json()
+        if (active) {
+          setProfile(result.user)
+          setApplication(readApplication(result.user.id))
+        }
+      } catch (error) {
+        console.error('Unable to restore the applicant session.', error)
+        if (active) {
+          setAuthError('Unable to reach the authentication service. Check that the API and database are running.')
+        }
+      } finally {
+        if (active) setAuthLoading(false)
+      }
+    }
+
+    restoreSession()
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!profile || !application) return
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(portal))
+      window.localStorage.setItem(`${STORAGE_KEY}:${profile.id}`, JSON.stringify(application))
     } catch (error) {
       console.error('Unable to save the demo application in this browser.', error)
     }
-  }, [portal])
+  }, [profile, application])
 
-  function registerApplicant(profile) {
-    setPortal((current) => ({ ...current, profile, signedIn: true }))
+  async function registerApplicant(details) {
+    const user = await postAuthRequest('register', details)
+    setProfile(user)
+    setApplication(readApplication(user.id))
+    setAuthError('')
   }
 
-  function signInApplicant() {
-    setPortal((current) => ({ ...current, signedIn: true }))
+  async function signInApplicant(credentials) {
+    const user = await postAuthRequest('login', credentials)
+    setProfile(user)
+    setApplication(readApplication(user.id))
+    setAuthError('')
   }
 
-  function signOutApplicant() {
-    setPortal((current) => ({ ...current, signedIn: false }))
+  async function signOutApplicant() {
+    try {
+      const response = await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'include',
+      })
+      if (!response.ok) throw new Error('Unable to sign out.')
+      setProfile(null)
+      setApplication(null)
+    } catch (error) {
+      console.error('Applicant sign out failed.', error)
+      setAuthError('Unable to sign out. Please try again.')
+    }
   }
 
   function submitApplication(details) {
     const timestamp = Date.now()
-    setPortal((current) => ({
-      ...current,
-      application: {
-        ...details,
-        applicationNumber: `PU-GEN-${new Date().getFullYear()}-${String(timestamp).slice(-6)}`,
-        submittedAt: new Date().toISOString(),
-        paymentStatus: 'unpaid',
-        receiptNumber: null,
-        paidAt: null,
-        verificationStatus: 'pending',
-        verifiedAt: null,
-        decisionStatus: 'pending',
-        decidedAt: null,
-      },
-    }))
+    setApplication({
+      ...details,
+      applicationNumber: `PU-GEN-${new Date().getFullYear()}-${String(timestamp).slice(-6)}`,
+      submittedAt: new Date().toISOString(),
+      paymentStatus: 'unpaid',
+      receiptNumber: null,
+      paidAt: null,
+      verificationStatus: 'pending',
+      verifiedAt: null,
+      decisionStatus: 'pending',
+      decidedAt: null,
+    })
   }
 
   function payApplicationFee() {
-    setPortal((current) => {
-      if (!current.application || current.application.paymentStatus === 'paid') {
-        return current
-      }
+    setApplication((current) => {
+      if (!current || current.paymentStatus === 'paid') return current
 
       const timestamp = Date.now()
       return {
         ...current,
-        application: {
-          ...current.application,
-          paymentStatus: 'paid',
-          receiptNumber: `PU-RCPT-${String(timestamp).slice(-8)}`,
-          paidAt: new Date().toISOString(),
-        },
+        paymentStatus: 'paid',
+        receiptNumber: `PU-RCPT-${String(timestamp).slice(-8)}`,
+        paidAt: new Date().toISOString(),
       }
     })
   }
 
   function verifyApplication() {
-    setPortal((current) => {
+    setApplication((current) => {
       if (
-        !current.application ||
-        current.application.paymentStatus !== 'paid' ||
-        current.application.verificationStatus !== 'pending'
+        !current ||
+        current.paymentStatus !== 'paid' ||
+        current.verificationStatus !== 'pending'
       ) {
         return current
       }
 
       return {
         ...current,
-        application: {
-          ...current.application,
-          verificationStatus: 'verified',
-          verifiedAt: new Date().toISOString(),
-        },
+        verificationStatus: 'verified',
+        verifiedAt: new Date().toISOString(),
       }
     })
   }
 
   function decideApplication(decisionStatus) {
-    setPortal((current) => {
+    setApplication((current) => {
       if (
-        !current.application ||
-        current.application.verificationStatus !== 'verified' ||
-        current.application.decisionStatus !== 'pending'
+        !current ||
+        current.verificationStatus !== 'verified' ||
+        current.decisionStatus !== 'pending'
       ) {
         return current
       }
 
       return {
         ...current,
-        application: {
-          ...current.application,
-          decisionStatus,
-          decidedAt: new Date().toISOString(),
-        },
+        decisionStatus,
+        decidedAt: new Date().toISOString(),
       }
     })
   }
@@ -132,9 +191,10 @@ function PortalRoutes() {
         path="/"
         element={
           <ApplicantPortal
-            profile={portal.signedIn ? portal.profile : null}
-            application={portal.application}
-            existingProfile={portal.profile}
+            profile={profile}
+            application={application}
+            authLoading={authLoading}
+            authError={authError}
             onRegister={registerApplicant}
             onSignIn={signInApplicant}
             onSignOut={signOutApplicant}
@@ -147,8 +207,8 @@ function PortalRoutes() {
         path="/staff"
         element={
           <StaffReview
-            profile={portal.signedIn ? portal.profile : null}
-            application={portal.application}
+            profile={profile}
+            application={application}
             onVerify={verifyApplication}
             onDecide={decideApplication}
           />

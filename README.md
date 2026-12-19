@@ -1,24 +1,77 @@
 # Periyar University Genuineness Portal
 
-A React and Vite frontend prototype for the certificate genuineness application workflow.
+A React and Vite frontend with an Express API and PostgreSQL development setup for the certificate genuineness application workflow. Applicant registration and login use the API; application submission, payments, and staff review are still demo-only and use browser storage.
 
-## Run locally
+## Project structure
 
-```sh
-npm install
-npm run dev
+```text
+index.html
+src/
+  pages/
+    applicant/
+    staff/
+    admin/
+  components/
+  assets/
+    css/
+    images/
+  App.jsx
+  main.jsx
+server/
+  src/
+database/
+  database.sql
+public/
 ```
 
-Open the local URL printed by Vite (by default, `http://localhost:5173/`).
+React keeps the applicant, staff, and admin areas as feature folders under `src/pages/`. Shared UI lives in `src/components/`, styles and images in `src/assets/`, API code in `server/src/`, and the database schema in `database/`. This keeps the requested feature separation without adding PHP files to a React project.
 
-## Demo workflow
+## Development phases
 
-1. Register an applicant account, then submit certificate details and select a certificate file and identity document.
-2. Simulate the application-fee payment. A receipt is generated for download.
-3. Open **Staff review** to mark the submitted documents verified and issue an approve or decline decision.
-4. Return to the applicant portal to download the final result.
+1. Requirements and UI foundation
+2. Applicant registration, login, and logout
+3. Application submission and secure document handling
+4. Payment integration and acknowledgement
+5. Staff dashboard, login, and application assignment
+6. Manual verification of Periyar University-issued certificates
+7. Admin-approved final response and applicant download
+8. Testing, approved website integration, and deployment
 
-Demo account and workflow state are stored in the browser's local storage. File inputs record file names only; payment, authentication, and staff review are simulated. No data or files are sent to a server, and the downloaded receipt/result are demo text files.
+Verification is manual by university staff; AI-based certificate verification is out of scope. Use fictional data only until the university approves real-data collection and deployment.
+
+## Local setup
+
+1. Install dependencies:
+
+   ```sh
+   npm install
+   ```
+
+2. Copy `.env.example` to `.env` (`Copy-Item .env.example .env` in PowerShell, or `cp .env.example .env` in a POSIX shell), then set a unique local `POSTGRES_PASSWORD`, update `DATABASE_URL` to match it, and replace `JWT_SECRET` with a long random value. Never commit `.env` or paste real credentials into source files.
+3. Start Docker Desktop, then start PostgreSQL and the API:
+
+   ```sh
+   npm run db:up
+   npm run dev:server
+   ```
+
+4. In another terminal, start the frontend:
+
+   ```sh
+   npm run dev
+   ```
+
+   Open the Vite URL (usually `http://localhost:5173/`).
+
+5. Stop PostgreSQL with `npm run db:down`.
+
+The database schema is applied when the PostgreSQL data volume is initialized. To apply schema changes to an existing local database, run the migration manually; do not delete the volume unless you intend to remove its data.
+
+## Demo workflow and data safety
+
+The applicant and staff workflow currently stores demo state in browser `localStorage`. Payment and staff review are simulated, and file inputs retain file names only. Do not upload real student certificates, identity documents, or personal details. Use fictional test data only.
+
+The API authentication endpoints and database are a separate foundation and are not yet wired into the React screens. Do not use this prototype for real university records before security review and university approval. Keep the repository private unless the university explicitly approves making it public.
 
 ## Checks
 

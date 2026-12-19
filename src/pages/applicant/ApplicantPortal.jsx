@@ -39,33 +39,35 @@ function downloadTextFile(filename, content) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-function AuthScreen({ existingProfile, onRegister, onSignIn }) {
+function AuthScreen({ onRegister, onSignIn, authError }) {
   const [mode, setMode] = useState('register')
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
+  const [password, setPassword] = useState('')
   const [error, setError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
     setError('')
-    const normalizedEmail = email.trim().toLowerCase()
-
-    if (mode === 'register') {
-      onRegister({
-        name: name.trim(),
-        email: normalizedEmail,
-        phone: phone.trim(),
-      })
-      return
+    setSubmitting(true)
+    try {
+      const credentials = { email: email.trim().toLowerCase(), password }
+      if (mode === 'register') {
+        await onRegister({
+          ...credentials,
+          name: name.trim(),
+          phone: phone.trim(),
+        })
+      } else {
+        await onSignIn(credentials)
+      }
+    } catch (submitError) {
+      setError(submitError.message || 'Unable to authenticate.')
+    } finally {
+      setSubmitting(false)
     }
-
-    if (!existingProfile || existingProfile.email !== normalizedEmail) {
-      setError('No demo account matches that email. Register to create one here.')
-      return
-    }
-
-    onSignIn()
   }
 
   return (
@@ -105,6 +107,7 @@ function AuthScreen({ existingProfile, onRegister, onSignIn }) {
               onClick={() => {
                 setMode('register')
                 setError('')
+                setPassword('')
               }}
             >
               Register
@@ -117,6 +120,7 @@ function AuthScreen({ existingProfile, onRegister, onSignIn }) {
               onClick={() => {
                 setMode('login')
                 setError('')
+                setPassword('')
               }}
             >
               Login
@@ -160,17 +164,30 @@ function AuthScreen({ existingProfile, onRegister, onSignIn }) {
                 required
               />
             </label>
-            {error && <p className="form-error" role="alert">{error}</p>}
-            <button className="button button-primary button-wide" type="submit">
-              {mode === 'register' ? 'Create account' : 'Continue to portal'}
+            <label className="field">
+              <span>Password</span>
+              <input
+                autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                minLength={mode === 'register' ? 8 : undefined}
+                maxLength={72}
+                required
+              />
+            </label>
+            {(error || authError) && (
+              <p className="form-error" role="alert">{error || authError}</p>
+            )}
+            <button className="button button-primary button-wide" type="submit" disabled={submitting}>
+              {submitting ? 'Please wait…' : mode === 'register' ? 'Create account' : 'Continue to portal'}
               <ArrowRight size={17} />
             </button>
           </form>
 
           <p className="demo-notice">
             <Info size={15} />
-            Demo only: account details stay in this browser. No password or real
-            authentication is used.
+            Passwords are stored as secure hashes; the session uses an HTTP-only cookie.
           </p>
         </section>
       </main>
@@ -489,6 +506,7 @@ function FinalResult({ application, onDownload }) {
 function ApplicantDashboard({
   profile,
   application,
+  authError,
   onSignOut,
   onSubmitApplication,
   onPay,
@@ -545,6 +563,7 @@ function ApplicantDashboard({
             <LandmarkMark />
           </div>
         </section>
+        {authError && <p className="form-error" role="alert">{authError}</p>}
 
         <div className="dashboard-grid">
           <div className="dashboard-main">
@@ -604,12 +623,25 @@ function LandmarkMark() {
 }
 
 function ApplicantPortal(props) {
+  if (props.authLoading) {
+    return (
+      <PortalLayout profile={null}>
+        <main className="auth-page">
+          <section className="auth-card" aria-live="polite">
+            <p className="eyebrow">APPLICANT ACCESS</p>
+            <h2>Checking your session…</h2>
+          </section>
+        </main>
+      </PortalLayout>
+    )
+  }
+
   if (!props.profile) {
     return (
       <AuthScreen
-        existingProfile={props.existingProfile}
         onRegister={props.onRegister}
         onSignIn={props.onSignIn}
+        authError={props.authError}
       />
     )
   }
