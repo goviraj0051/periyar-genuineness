@@ -120,6 +120,15 @@ export function requireAuth(req, res, next) {
   }
 }
 
+export function requireRole(...roles) {
+  return (req, res, next) => {
+    if (!roles.includes(req.user?.role)) {
+      return res.status(403).json({ message: 'You do not have access to this resource.' })
+    }
+    return next()
+  }
+}
+
 export async function me(req, res) {
   const result = await pool.query(
     `SELECT id, name, email, phone, role FROM users WHERE id = $1`,

@@ -5,19 +5,17 @@ import {
   BadgeCheck,
   Check,
   CheckCircle2,
-  Circle,
   Clock3,
-  CreditCard,
   FileCheck2,
   FileText,
   Info,
   LockKeyhole,
-  ReceiptText,
   Upload,
 } from 'lucide-react'
 import PortalLayout from '../../components/PortalLayout.jsx'
 
-const APPLICATION_FEE = 750
+const MAX_FILE_SIZE = 20 * 1024 * 1024
+const CURRENT_YEAR = new Date().getFullYear()
 
 function formatDate(value) {
   if (!value) return '—'
@@ -25,18 +23,6 @@ function formatDate(value) {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(new Date(value))
-}
-
-function downloadTextFile(filename, content) {
-  const file = new Blob([content], { type: 'text/plain;charset=utf-8' })
-  const url = URL.createObjectURL(file)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  document.body.append(link)
-  link.click()
-  link.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 function AuthScreen({ onRegister, onSignIn, authError }) {
@@ -195,47 +181,26 @@ function AuthScreen({ onRegister, onSignIn, authError }) {
   )
 }
 
-function WorkflowProgress({ application }) {
+function WorkflowProgress({ latestApplication }) {
+  const submitted = Boolean(latestApplication)
   const steps = [
     {
       title: 'Application',
-      description: application ? 'Details submitted' : 'Complete your application',
-      complete: Boolean(application),
-      active: !application,
+      description: submitted ? 'Submitted for verification' : 'Complete your application',
+      complete: submitted,
+      active: !submitted,
     },
     {
-      title: 'Online payment',
-      description: application?.paymentStatus === 'paid' ? 'Payment confirmed' : 'Pay the application fee',
-      complete: application?.paymentStatus === 'paid',
-      active: Boolean(application) && application.paymentStatus !== 'paid',
+      title: 'Payment & acknowledgement',
+      description: submitted ? 'Next phase' : 'Available after submission',
+      complete: false,
+      active: false,
     },
     {
-      title: 'Receipt',
-      description: application?.receiptNumber ? 'Receipt generated' : 'Generated after payment',
-      complete: Boolean(application?.receiptNumber),
-    },
-    {
-      title: 'Staff verification',
-      description: application?.verificationStatus === 'verified' ? 'Documents verified' : 'Manual document review',
-      complete: application?.verificationStatus === 'verified',
-      active: application?.paymentStatus === 'paid' && application.verificationStatus !== 'verified',
-    },
-    {
-      title: 'Final decision',
-      description: !application
-        ? 'Available after verification'
-        : application.decisionStatus === 'pending'
-          ? 'Awaiting final decision'
-          : application.decisionStatus === 'approved' ? 'Application approved' : 'Application not approved',
-      complete: application?.decisionStatus !== 'pending' && Boolean(application),
-      active: application?.verificationStatus === 'verified' && application.decisionStatus === 'pending',
-    },
-    {
-      title: 'Download result',
-      description: !application || application.decisionStatus === 'pending'
-        ? 'Available after decision'
-        : 'Your result is ready',
-      complete: application?.decisionStatus !== 'pending' && Boolean(application),
+      title: 'Manual verification',
+      description: 'Reviewed by university staff',
+      complete: false,
+      active: false,
     },
   ]
 
@@ -247,7 +212,7 @@ function WorkflowProgress({ application }) {
           <h2>Track each step</h2>
         </div>
         <span className="step-count">
-          {application ? `${steps.filter((step) => step.complete).length} / 6` : '0 / 6'}
+          {submitted ? '1 / 3' : '0 / 3'}
           <span>steps</span>
         </span>
       </div>
@@ -272,49 +237,122 @@ function WorkflowProgress({ application }) {
   )
 }
 
-function ApplicationForm({ profile, onSubmit }) {
-  const [form, setForm] = useState({
+function createInitialForm(profile) {
+  return {
+    applicantType: 'individual',
+    organizationName: '',
+    address: '',
+    candidateName: profile.name || '',
+    registerNumber: '',
     certificateType: '',
-    certificateNumber: '',
-    institution: '',
+    courseName: '',
+    department: '',
+    passingYear: '',
+    semester: '',
     purpose: '',
-    certificateFile: '',
-    identityFile: '',
-  })
+  }
+}
+
+const DOCUMENT_FIELDS = [
+  { name: 'original_certificate', title: 'Original certificate copy', required: true },
+  { name: 'marksheet', title: 'Marksheet', required: false },
+  { name: 'applicant_id', title: 'Applicant ID proof', required: true },
+]
+
+function ApplicationForm({ profile, onSubmit }) {
+  const [form, setForm] = useState(() => createInitialForm(profile))
+  const [files, setFiles] = useState({})
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const documentFields = form.applicantType === 'organization'
+    ? [...DOCUMENT_FIELDS, { name: 'authorization_letter', title: 'Authorisation letter', required: true }]
+    : DOCUMENT_FIELDS
 
   function updateField(event) {
     const { name, value } = event.target
     setForm((current) => ({ ...current, [name]: value }))
+    if (name === 'applicantType' && value === 'individual') {
+      setFiles((current) => (
+        Object.fromEntries(Object.entries(current).filter(([key]) => key !== 'authorization_letter'))
+      ))
+    }
+    setError('')
+    setSuccess('')
   }
 
   function updateFile(event) {
-    const { name, files } = event.target
-    const file = files?.[0]
-    if (file) setForm((current) => ({ ...current, [name]: file.name }))
+    const { name, files: selectedFiles } = event.target
+    const file = selectedFiles?.[0]
+    if (!file) return
+    if (file.size > MAX_FILE_SIZE) {
+      setFiles((current) => ({ ...current, [name]: null }))
+      event.currentTarget.value = ''
+      setError('Each file must be 20 MB or smaller.')
+      return
+    }
+    setFiles((current) => ({ ...current, [name]: file }))
+    setError('')
+    setSuccess('')
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
-    onSubmit({
-      ...form,
-      applicantName: profile.name,
-      applicantEmail: profile.email,
-      applicantPhone: profile.phone,
+    setError('')
+    setSuccess('')
+    setSubmitting(true)
+    const formElement = event.currentTarget
+    const payload = new FormData()
+    Object.entries(form).forEach(([name, value]) => payload.append(name, value))
+    Object.entries(files).forEach(([name, file]) => {
+      if (file) payload.append(name, file)
     })
+
+    try {
+      const application = await onSubmit(payload)
+      setSuccess(`Application ${application.applicationNumber} submitted successfully.`)
+      setForm(createInitialForm(profile))
+      setFiles({})
+      formElement.reset()
+    } catch (submitError) {
+      setError(submitError.message || 'Unable to submit the application.')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
     <section className="content-card" id="application-form">
       <div className="card-heading">
         <div>
-          <p className="eyebrow">STEP 01 · APPLICATION</p>
+          <p className="eyebrow">NEW APPLICATION</p>
           <h2>Apply for verification</h2>
-          <p className="card-subtitle">Enter the certificate details and attach the required documents.</p>
+          <p className="card-subtitle">Only certificates issued by Periyar University are eligible.</p>
         </div>
         <span className="section-icon"><FileCheck2 size={20} /></span>
       </div>
       <form className="application-form" onSubmit={handleSubmit}>
+        <h3 className="form-section-title">Applicant details</h3>
         <div className="form-grid">
+          <label className="field">
+            <span>Applicant type</span>
+            <select name="applicantType" value={form.applicantType} onChange={updateField} required>
+              <option value="individual">Individual</option>
+              <option value="organization">Organisation</option>
+            </select>
+          </label>
+          {form.applicantType === 'organization' && (
+            <label className="field">
+              <span>Organisation name</span>
+              <input
+                name="organizationName"
+                value={form.organizationName}
+                onChange={updateField}
+                maxLength={200}
+                required
+              />
+            </label>
+          )}
           <label className="field">
             <span>Applicant name</span>
             <input value={profile.name} readOnly />
@@ -324,73 +362,103 @@ function ApplicationForm({ profile, onSubmit }) {
             <input value={profile.email} readOnly />
           </label>
           <label className="field">
+            <span>Mobile number</span>
+            <input value={profile.phone || ''} readOnly />
+          </label>
+          <label className="field field-full">
+            <span>Address</span>
+            <textarea name="address" value={form.address} onChange={updateField} rows={3} maxLength={500} required />
+          </label>
+        </div>
+
+        <h3 className="form-section-title">Certificate details</h3>
+        <div className="form-grid">
+          <label className="field">
+            <span>Candidate name</span>
+            <input name="candidateName" value={form.candidateName} onChange={updateField} maxLength={120} required />
+          </label>
+          <label className="field">
+            <span>Register number</span>
+            <input name="registerNumber" value={form.registerNumber} onChange={updateField} maxLength={60} required />
+          </label>
+          <label className="field">
             <span>Certificate type</span>
             <select name="certificateType" value={form.certificateType} onChange={updateField} required>
               <option value="">Select a certificate</option>
               <option>Degree certificate</option>
+              <option>Provisional certificate</option>
               <option>Diploma certificate</option>
               <option>Mark sheet</option>
               <option>Other</option>
             </select>
           </label>
           <label className="field">
-            <span>Certificate / register number</span>
+            <span>Degree / course</span>
+            <input name="courseName" value={form.courseName} onChange={updateField} maxLength={160} required />
+          </label>
+          <label className="field">
+            <span>Department</span>
+            <input name="department" value={form.department} onChange={updateField} maxLength={160} required />
+          </label>
+          <label className="field">
+            <span>Year of passing</span>
             <input
-              name="certificateNumber"
-              value={form.certificateNumber}
+              name="passingYear"
+              type="number"
+              min="1900"
+              max={CURRENT_YEAR}
+              value={form.passingYear}
               onChange={updateField}
-              placeholder="e.g. PU2024XXXX"
               required
             />
           </label>
           <label className="field">
-            <span>College / institution</span>
-            <input
-              name="institution"
-              value={form.institution}
-              onChange={updateField}
-              placeholder="Name of institution"
-              required
-            />
+            <span>Semester (if applicable)</span>
+            <input name="semester" value={form.semester} onChange={updateField} maxLength={40} />
           </label>
           <label className="field">
-            <span>Purpose of verification</span>
+            <span>Verification purpose</span>
             <select name="purpose" value={form.purpose} onChange={updateField} required>
               <option value="">Select a purpose</option>
-              <option>Employment</option>
-              <option>Higher education</option>
-              <option>Immigration</option>
-              <option>Other</option>
+              <option value="higher_education">Higher education</option>
+              <option value="employment">Employment</option>
+              <option value="visa_embassy">Visa / Embassy</option>
+              <option value="government_purpose">Government purpose</option>
+              <option value="other">Other</option>
             </select>
           </label>
         </div>
 
+        <h3 className="form-section-title">Supporting documents</h3>
         <div className="upload-grid">
-          {[
-            { name: 'certificateFile', title: 'Certificate copy', hint: 'PDF, JPG or PNG · required' },
-            { name: 'identityFile', title: 'Identity proof', hint: 'PDF, JPG or PNG · required' },
-          ].map((item) => (
+          {documentFields.map((item) => (
             <label className="upload-box" key={item.name}>
               <input
                 type="file"
                 name={item.name}
-                accept=".pdf,.jpg,.jpeg,.png"
+                accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
                 onChange={updateFile}
-                required
+                required={item.required}
               />
               <span className="upload-icon"><Upload size={19} /></span>
               <span className="upload-copy">
-                <strong>{item.title}</strong>
-                <span>{form[item.name] || item.hint}</span>
+                <strong>{item.title}{item.required ? ' · required' : ' · optional'}</strong>
+                <span>{files[item.name]?.name || 'PDF, JPG or PNG · max 20 MB'}</span>
               </span>
-              <span className="upload-action">{form[item.name] ? 'Change' : 'Browse'}</span>
+              <span className="upload-action">{files[item.name] ? 'Change' : 'Browse'}</span>
             </label>
           ))}
         </div>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        {success && <p className="application-success" role="status">{success}</p>}
         <div className="form-footer">
-          <p className="demo-notice"><Info size={15} />Demo uploads save file names only; files are not sent to a server.</p>
-          <button className="button button-primary" type="submit">
-            Submit application <ArrowRight size={17} />
+          <p className="demo-notice">
+            <LockKeyhole size={15} />
+            Documents are stored privately and accessible only to the application owner.
+          </p>
+          <button className="button button-primary" type="submit" disabled={submitting}>
+            {submitting ? 'Submitting…' : 'Submit application'}
+            <ArrowRight size={17} />
           </button>
         </div>
       </form>
@@ -398,157 +466,84 @@ function ApplicationForm({ profile, onSubmit }) {
   )
 }
 
-function ApplicationSummary({ application }) {
+const documentLabels = {
+  original_certificate: 'Original certificate',
+  marksheet: 'Marksheet',
+  applicant_id: 'Applicant ID proof',
+  authorization_letter: 'Authorisation letter',
+}
+
+function MyApplications({ applications, loading, error }) {
   return (
     <section className="content-card">
       <div className="card-heading">
         <div>
-          <p className="eyebrow">APPLICATION SUBMITTED</p>
-          <h2>Application details</h2>
+          <p className="eyebrow">APPLICATION HISTORY</p>
+          <h2>My applications</h2>
         </div>
-        <span className="status-pill status-blue"><CheckCircle2 size={14} /> Submitted</span>
+        <span className="section-icon"><FileText size={20} /></span>
       </div>
-      <div className="application-number">
-        <span>Application number</span>
-        <strong>{application.applicationNumber}</strong>
-      </div>
-      <dl className="details-grid">
-        <div><dt>Applicant</dt><dd>{application.applicantName}</dd></div>
-        <div><dt>Certificate type</dt><dd>{application.certificateType}</dd></div>
-        <div><dt>Certificate number</dt><dd>{application.certificateNumber}</dd></div>
-        <div><dt>Institution</dt><dd>{application.institution}</dd></div>
-        <div><dt>Purpose</dt><dd>{application.purpose}</dd></div>
-        <div><dt>Submitted</dt><dd>{formatDate(application.submittedAt)}</dd></div>
-      </dl>
-      <div className="document-list">
-        <span className="detail-label">Attached documents</span>
-        <span><FileText size={16} />{application.certificateFile}</span>
-        <span><FileText size={16} />{application.identityFile}</span>
-      </div>
-    </section>
-  )
-}
-
-function PaymentCard({ onPay }) {
-  return (
-    <section className="payment-card">
-      <div className="payment-copy">
-        <span className="payment-icon"><CreditCard size={21} /></span>
-        <div>
-          <p className="eyebrow">STEP 02 · ONLINE PAYMENT</p>
-          <h2>Application fee</h2>
-          <p>Complete the demo payment to send your application for staff review.</p>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {loading ? (
+        <p className="card-subtitle" aria-live="polite">Loading your applications…</p>
+      ) : applications.length === 0 ? (
+        <p className="card-subtitle">You have not submitted an application yet.</p>
+      ) : (
+        <div className="application-records">
+          {applications.map((application) => (
+            <article className="application-record" key={application.id}>
+              <div className="card-heading">
+                <div>
+                  <p className="eyebrow">APPLICATION ACKNOWLEDGEMENT</p>
+                  <h3>{application.applicationNumber}</h3>
+                </div>
+                <span className="status-pill status-blue"><CheckCircle2 size={14} /> Submitted</span>
+              </div>
+              <p className="application-submitted-date">Submitted {formatDate(application.submittedAt)}</p>
+              <dl className="details-grid">
+                <div><dt>Applicant</dt><dd>{application.applicantName}</dd></div>
+                {application.organizationName && (
+                  <div><dt>Organisation</dt><dd>{application.organizationName}</dd></div>
+                )}
+                <div><dt>Candidate</dt><dd>{application.candidateName}</dd></div>
+                <div><dt>Register number</dt><dd>{application.registerNumber}</dd></div>
+                <div><dt>Certificate</dt><dd>{application.certificateType}</dd></div>
+                <div><dt>Course / Department</dt><dd>{application.courseName} · {application.department}</dd></div>
+                <div><dt>Year of passing</dt><dd>{application.passingYear}</dd></div>
+                <div><dt>Purpose</dt><dd>{application.purpose.replaceAll('_', ' ')}</dd></div>
+              </dl>
+              <div className="document-list">
+                <span className="detail-label">Your documents</span>
+                {application.documents.map((document) => (
+                  <a
+                    className="application-document-link"
+                    href={document.downloadUrl}
+                    key={document.id}
+                  >
+                    <FileText size={16} />
+                    <span>{documentLabels[document.type] || document.type}: {document.originalFilename}</span>
+                    <ArrowDownToLine size={15} />
+                  </a>
+                ))}
+              </div>
+            </article>
+          ))}
         </div>
-      </div>
-      <div className="payment-action">
-        <strong className="fee-amount">₹{APPLICATION_FEE.toLocaleString('en-IN')}</strong>
-        <button className="button button-primary" type="button" onClick={onPay}>
-          Pay fee <ArrowRight size={17} />
-        </button>
-        <span className="demo-label"><LockKeyhole size={13} /> Simulated payment</span>
-      </div>
-    </section>
-  )
-}
-
-function ReceiptCard({ application, onDownload }) {
-  return (
-    <section className="receipt-card">
-      <div className="receipt-icon"><ReceiptText size={20} /></div>
-      <div className="receipt-copy">
-        <p className="eyebrow">STEP 03 · PAYMENT CONFIRMED</p>
-        <h2>Receipt generated</h2>
-        <p><span>Receipt no.</span> <strong>{application.receiptNumber}</strong></p>
-        <p><span>Paid on</span> <strong>{formatDate(application.paidAt)}</strong></p>
-      </div>
-      <button className="button button-secondary" type="button" onClick={onDownload}>
-        <ArrowDownToLine size={17} /> Download receipt
-      </button>
-    </section>
-  )
-}
-
-function FinalResult({ application, onDownload }) {
-  if (application.decisionStatus === 'pending') {
-    return (
-      <section className="result-pending">
-        <span className="pending-icon"><Clock3 size={19} /></span>
-        <div>
-          <p className="eyebrow">FINAL DECISION</p>
-          <h2>{application.verificationStatus === 'verified' ? 'Under final review' : 'Awaiting staff verification'}</h2>
-          <p>Your result will be available here once staff completes the review.</p>
-        </div>
-      </section>
-    )
-  }
-
-  const approved = application.decisionStatus === 'approved'
-  return (
-    <section className={`result-card ${approved ? 'result-approved' : 'result-rejected'}`}>
-      <span className="result-icon">{approved ? <CheckCircle2 size={22} /> : <Circle size={22} />}</span>
-      <div className="result-copy">
-        <p className="eyebrow">STEP 05 · FINAL DECISION</p>
-        <h2>{approved ? 'Genuineness verified' : 'Application not approved'}</h2>
-        <p>
-          {approved
-            ? 'The university has approved the genuineness of the submitted credential.'
-            : 'The university was unable to approve the submitted credential.'}
-        </p>
-        <span className="result-date">Decision issued {formatDate(application.decidedAt)}</span>
-      </div>
-      <button className="button button-primary" type="button" onClick={onDownload}>
-        <ArrowDownToLine size={17} /> Download result
-      </button>
+      )}
     </section>
   )
 }
 
 function ApplicantDashboard({
   profile,
-  application,
+  applications,
+  applicationsLoading,
+  applicationsError,
   authError,
   onSignOut,
   onSubmitApplication,
-  onPay,
 }) {
-  function downloadReceipt() {
-    downloadTextFile(
-      `${application.receiptNumber}.txt`,
-      [
-        'PERIYAR UNIVERSITY',
-        'Certificate Genuineness Portal - Payment Receipt',
-        '',
-        `Receipt number: ${application.receiptNumber}`,
-        `Application number: ${application.applicationNumber}`,
-        `Applicant: ${application.applicantName}`,
-        `Email: ${application.applicantEmail}`,
-        `Amount paid: INR ${APPLICATION_FEE}`,
-        `Payment date: ${formatDate(application.paidAt)}`,
-        '',
-        'Demo receipt: payment was simulated and no money was collected.',
-      ].join('\n'),
-    )
-  }
-
-  function downloadResult() {
-    downloadTextFile(
-      `${application.applicationNumber}-result.txt`,
-      [
-        'PERIYAR UNIVERSITY',
-        'Certificate Genuineness Verification - Final Result',
-        '',
-        `Application number: ${application.applicationNumber}`,
-        `Applicant: ${application.applicantName}`,
-        `Certificate type: ${application.certificateType}`,
-        `Certificate number: ${application.certificateNumber}`,
-        `Institution: ${application.institution}`,
-        `Decision: ${application.decisionStatus === 'approved' ? 'GENUINENESS VERIFIED' : 'NOT APPROVED'}`,
-        `Decision date: ${formatDate(application.decidedAt)}`,
-        '',
-        'This is a demo result generated by the frontend prototype.',
-      ].join('\n'),
-    )
-  }
+  const latestApplication = applications[0] || null
 
   return (
     <PortalLayout profile={profile} onSignOut={onSignOut}>
@@ -557,44 +552,38 @@ function ApplicantDashboard({
           <div>
             <p className="eyebrow">APPLICANT WORKSPACE</p>
             <h1>Good day, {profile.name.split(' ')[0]}.</h1>
-            <p>Apply for certificate verification and follow your request through to the final result.</p>
+            <p>Apply for certificate verification and follow your request through to the acknowledgement.</p>
           </div>
           <div className="banner-seal" aria-hidden="true">
-            <LandmarkMark />
+            <span className="mark-lines"><i /><i /><i /></span>
           </div>
         </section>
         {authError && <p className="form-error" role="alert">{authError}</p>}
 
         <div className="dashboard-grid">
           <div className="dashboard-main">
-            <WorkflowProgress application={application} />
-            {application ? (
-              <>
-                <ApplicationSummary application={application} />
-                {application.paymentStatus === 'unpaid' && <PaymentCard onPay={onPay} />}
-                {application.paymentStatus === 'paid' && (
-                  <ReceiptCard application={application} onDownload={downloadReceipt} />
-                )}
-                <FinalResult application={application} onDownload={downloadResult} />
-              </>
-            ) : (
-              <ApplicationForm profile={profile} onSubmit={onSubmitApplication} />
-            )}
+            <WorkflowProgress latestApplication={latestApplication} />
+            <MyApplications
+              applications={applications}
+              loading={applicationsLoading}
+              error={applicationsError}
+            />
+            <ApplicationForm profile={profile} onSubmit={onSubmitApplication} />
           </div>
 
           <aside className="dashboard-aside">
             <section className="aside-card status-summary">
               <p className="eyebrow">APPLICATION STATUS</p>
-              <span className={`status-illustration ${application ? 'has-application' : ''}`}>
-                {application ? <FileCheck2 size={24} /> : <FileText size={24} />}
+              <span className={`status-illustration ${latestApplication ? 'has-application' : ''}`}>
+                {latestApplication ? <FileCheck2 size={24} /> : <FileText size={24} />}
               </span>
-              <h2>{application ? application.applicationNumber : 'Ready when you are'}</h2>
+              <h2>{latestApplication ? latestApplication.applicationNumber : 'Ready when you are'}</h2>
               <p>
-                {application
-                  ? 'Your application progress is saved in this browser.'
+                {applications.length
+                  ? `${applications.length} application${applications.length === 1 ? '' : 's'} submitted.`
                   : 'Complete the application form to begin your verification request.'}
               </p>
-              {!application && (
+              {!latestApplication && (
                 <a className="text-link" href="#application-form">
                   Start application <ArrowRight size={15} />
                 </a>
@@ -604,22 +593,18 @@ function ApplicantDashboard({
               <span className="help-icon"><Info size={17} /></span>
               <div>
                 <h3>Before you apply</h3>
-                <p>Keep a clear copy of your certificate and a valid identity document ready.</p>
+                <p>Only Periyar University certificates are covered. Keep the original certificate and valid identity proof ready.</p>
               </div>
             </section>
             <div className="prototype-note">
-              <Info size={15} />
-              <p>Prototype only. Payment, uploads, and account access are simulated; no data is sent to the university.</p>
+              <Clock3 size={15} />
+              <p>Payment, staff review, and final responses will be added in later phases.</p>
             </div>
           </aside>
         </div>
       </main>
     </PortalLayout>
   )
-}
-
-function LandmarkMark() {
-  return <span className="mark-lines" aria-hidden="true"><i /><i /><i /></span>
 }
 
 function ApplicantPortal(props) {
